@@ -16,6 +16,20 @@ def _split_csv(value: str) -> List[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return max(minimum, int(raw.strip()))
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return float(raw.strip())
+
+
 @dataclass
 class Settings:
     # Where the model catalog lives. Defaults to the bundled models.yaml.
@@ -30,6 +44,23 @@ class Settings:
     # Subset of catalog model ids to expose/enable. Empty => all catalog models.
     enabled_models: List[str] = field(
         default_factory=lambda: _split_csv(os.environ.get("ENABLED_MODELS", ""))
+    )
+
+    # Model ids to preload in the background at startup. Empty => lazy load only.
+    preload_models: List[str] = field(
+        default_factory=lambda: _split_csv(os.environ.get("PRELOAD_MODELS", ""))
+    )
+
+    # Dedicated thread-pool limits and load timeout so slow/stalled loads or
+    # heavy inference cannot exhaust FastAPI/AnyIO's default worker pool.
+    inference_workers: int = field(
+        default_factory=lambda: _env_int("INFERENCE_WORKERS", 4, minimum=1)
+    )
+    load_workers: int = field(
+        default_factory=lambda: _env_int("LOAD_WORKERS", 2, minimum=1)
+    )
+    model_load_timeout: float = field(
+        default_factory=lambda: _env_float("MODEL_LOAD_TIMEOUT", 180.0)
     )
 
     # Torch device for the animetimm (pytorch) backend: "cuda", "cpu" or "auto".

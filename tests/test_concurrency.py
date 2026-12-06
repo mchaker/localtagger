@@ -16,6 +16,7 @@ from PIL import Image
 from app.backends.base import TagResult, Tagger
 from app.backends.kaloscope import KaloscopeClassifier
 from app.main import create_app
+from app.manager import ModelManager
 
 
 def _png() -> bytes:
@@ -43,6 +44,29 @@ class SlowTagger(Tagger):
         self.started.set()
         time.sleep(self.delay)
         self.finished.set()
+        return TagResult(general={"solo": 0.9})
+
+
+class ControlledTagger(Tagger):
+    """Test tagger supporting gated loads and transient first-load failures."""
+
+    def __init__(self, spec, *, gate=None, fail_first=False):
+        super().__init__(spec)
+        self.gate = gate
+        self.fail_first = fail_first
+        self.loads = 0
+        self.load_started = threading.Event()
+
+    def load(self):
+        self.loads += 1
+        self.load_started.set()
+        if self.gate is not None:
+            self.gate.wait(timeout=5)
+        if self.fail_first and self.loads == 1:
+            raise RuntimeError("simulated load failure")
+        self._loaded = True
+
+    def _tag_one(self, image, general_threshold, character_threshold):
         return TagResult(general={"solo": 0.9})
 
 
@@ -99,6 +123,112 @@ class EventLoopTests(unittest.IsolatedAsyncioTestCase):
                 await slow
         finally:
             limiter.total_tokens = saved_tokens
+
+    async def test_stalled_model_load_does_not_exhaust_anyio_pool_or_block_other_models(self):
+        import anyio.to_thread
+
+        app = create_app()
+        manager = app.state.manager
+        specs = manager.catalog.specs
+        model_a = specs[0].id
+        model_b = specs[1].id
+
+        gate = threading.Event()
+        tagger_a = ControlledTagger(specs[0], gate=gate)
+        tagger_b = ControlledTagger(specs[1])
+        tagger_b._loaded = True
+        manager._taggers[model_a] = tagger_a
+        manager._taggers[model_b] = tagger_b
+
+        limiter = anyio.to_thread.current_default_thread_limiter()
+        saved_tokens = limiter.total_tokens
+        limiter.total_tokens = 1
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                pending = [
+                    asyncio.create_task(
+                        client.post(
+                            f"/interrogate?model={model_a}",
+                            files={"file": ("a.png", _png(), "image/png")},
+                        )
+                    )
+                    for _ in range(5)
+                ]
+                try:
+                    self.assertTrue(await asyncio.to_thread(tagger_a.load_started.wait, 5))
+
+                    anyio_probe = await asyncio.wait_for(
+                        anyio.to_thread.run_sync(lambda: "ok"), timeout=0.5
+                    )
+                    self.assertEqual(anyio_probe, "ok")
+
+                    models = await asyncio.wait_for(client.get("/models"), timeout=0.5)
+                    self.assertEqual(models.status_code, 200)
+
+                    other = await asyncio.wait_for(
+                        client.post(
+                            f"/interrogate?model={model_b}",
+                            files={"file": ("b.png", _png(), "image/png")},
+                        ),
+                        timeout=1.0,
+                    )
+                    self.assertEqual(other.status_code, 200)
+                    self.assertEqual(tagger_a.loads, 1)
+                finally:
+                    gate.set()
+
+                responses = await asyncio.gather(*pending)
+                self.assertTrue(all(r.status_code == 200 for r in responses))
+                self.assertEqual(tagger_a.loads, 1)
+        finally:
+            gate.set()
+            limiter.total_tokens = saved_tokens
+
+    async def test_load_timeout_returns_504_and_recovers_when_load_finishes(self):
+        app = create_app()
+        manager = app.state.manager
+        manager._load_timeout = 0.15
+        model_id = manager.catalog.default_model_id()
+
+        gate = threading.Event()
+        tagger = ControlledTagger(manager.catalog.get(model_id), gate=gate)
+        manager._taggers[model_id] = tagger
+
+        transport = httpx.ASGITransport(app=app)
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                timed_out = await client.post(
+                    f"/interrogate?model={model_id}",
+                    files={"file": ("a.png", _png(), "image/png")},
+                )
+                self.assertEqual(timed_out.status_code, 504)
+                self.assertEqual(tagger.loads, 1)
+
+                gate.set()
+                recovered = await client.post(
+                    f"/interrogate?model={model_id}",
+                    files={"file": ("a.png", _png(), "image/png")},
+                )
+                self.assertEqual(recovered.status_code, 200)
+                self.assertEqual(tagger.loads, 1)
+        finally:
+            gate.set()
+
+    async def test_failed_load_can_be_retried(self):
+        manager = create_app().state.manager
+        model_id = manager.catalog.default_model_id()
+        tagger = ControlledTagger(manager.catalog.get(model_id), fail_first=True)
+        manager._taggers[model_id] = tagger
+
+        with self.assertRaises(RuntimeError):
+            await manager.ensure_loaded(model_id)
+        self.assertFalse(tagger.loaded)
+
+        loaded = await manager.ensure_loaded(model_id)
+        self.assertIs(loaded, tagger)
+        self.assertTrue(tagger.loaded)
+        self.assertEqual(tagger.loads, 2)
 
 
 class LoadOnceTests(unittest.TestCase):
@@ -167,6 +297,26 @@ class LoadOnceTests(unittest.TestCase):
 
         self.assertEqual([a["name"] for a in artists], ["b", "c"])
         self.assertGreater(artists[0]["score"], artists[1]["score"])
+
+    def test_preload_models_loads_in_background_and_skips_unknown(self):
+        catalog = create_app().state.catalog
+        valid_id = catalog.default_model_id()
+        created = []
+
+        def fake_build(spec):
+            tagger = ControlledTagger(spec)
+            created.append(tagger)
+            return tagger
+
+        with patch("app.manager.build_tagger", side_effect=fake_build):
+            manager = ModelManager(catalog, preload_models=[valid_id, "unknown-model"])
+            manager.start_load(valid_id).result(timeout=5)
+            manager._load_executor.shutdown(wait=True)
+            manager._infer_executor.shutdown(wait=True)
+
+        self.assertTrue(manager.is_loaded(valid_id))
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0].loads, 1)
 
 
 class _FakeModel:

@@ -11,7 +11,6 @@ import zipfile
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from PIL import Image
 from starlette.background import BackgroundTask
@@ -66,8 +65,8 @@ def _tag_images(
     meta_threshold: Optional[float] = None,
     rating_threshold: Optional[float] = None,
 ) -> List[dict]:
-    """Tag and format a batch. Blocks for the whole model load and inference,
-    so async routes must call it through ``run_in_threadpool``."""
+    """Tag and format a batch. Blocks during inference, so async routes must
+    call it through ``manager.run_inference``."""
     tagger = manager.get(model_id)
     category_thresholds = {
         category: value for category, value in {
@@ -136,8 +135,10 @@ async def interrogate_post(
     model_id = _resolve_model(manager, model or alias)
     print(
         f"POST /interrogate: model={model_id} files={len(file)} "
-        f"threshold={threshold} format={output_format}"
+        f"threshold={threshold} format={output_format}",
+        flush=True,
     )
+    await manager.ensure_loaded(model_id)
 
     if output_format == "zip":
         return await _zip_response(
@@ -163,7 +164,7 @@ async def interrogate_post(
         batch_files = file[i : i + BATCH_SIZE]
         batch_images = [load_image_from_bytes(await f.read()) for f in batch_files]
         all_results.extend(
-            await run_in_threadpool(
+            await manager.run_inference(
                 _tag_images,
                 manager,
                 model_id,
@@ -200,7 +201,7 @@ async def _zip_response(manager, model_id, file, **fmt):
                     batch_images.append(load_image_from_bytes(data))
                     batch_names.append(f.filename)
 
-                results = await run_in_threadpool(
+                results = await manager.run_inference(
                     _tag_images, manager, model_id, batch_images, **fmt
                 )
                 for j, res in enumerate(results):
@@ -222,10 +223,12 @@ async def _zip_response(manager, model_id, file, **fmt):
         raise
 
 
-# Plain ``def``: FastAPI runs it in a worker thread, so the URL downloads and
-# tagging don't block the event loop.
+def _download_images(urls: List[str]) -> List[Image.Image]:
+    return [download_image(u) for u in urls]
+
+
 @router.get("/interrogate", response_model=List[InterrogateResult])
-def interrogate_get(
+async def interrogate_get(
     url: List[str] = Query(...),
     model: Optional[str] = Query(None, description="Model id from /models"),
     threshold: Optional[float] = Query(None),
@@ -243,8 +246,14 @@ def interrogate_get(
     manager: ModelManager = Depends(get_manager),
 ):
     model_id = _resolve_model(manager, model)
-    images = [download_image(u) for u in url]
-    return _tag_images(
+    print(
+        f"GET /interrogate: model={model_id} urls={len(url)} threshold={threshold}",
+        flush=True,
+    )
+    await manager.ensure_loaded(model_id)
+    images = await manager.run_inference(_download_images, url)
+    return await manager.run_inference(
+        _tag_images,
         manager,
         model_id,
         images,

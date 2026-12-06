@@ -45,6 +45,7 @@ class WD14SafetensorsTagger(Tagger):
         token = settings.hf_token
         self._device = settings.resolve_device()
 
+        print(f"[{self.id}] Downloading config.json from {self.spec.repo}...", flush=True)
         config_path = hf_hub_download(
             repo_id=self.spec.repo, filename="config.json", token=token
         )
@@ -57,14 +58,17 @@ class WD14SafetensorsTagger(Tagger):
         model = timm.create_model(
             config["architecture"], pretrained=False, num_classes=config["num_classes"]
         )
+        print(f"[{self.id}] Downloading model.safetensors from {self.spec.repo}...", flush=True)
         model_path = hf_hub_download(
             repo_id=self.spec.repo, filename="model.safetensors", token=token
         )
+        print(f"[{self.id}] Loading weights onto {self._device}...", flush=True)
         model.load_state_dict(load_file(model_path), strict=True)
         model.eval()
         model.to(self._device)
         self._model = model
 
+        print(f"[{self.id}] Downloading selected_tags.csv from {self.spec.repo}...", flush=True)
         tags_path = hf_hub_download(
             repo_id=self.spec.repo, filename="selected_tags.csv", token=token
         )
@@ -72,6 +76,7 @@ class WD14SafetensorsTagger(Tagger):
         self._names = df_tags["name"].tolist()
         self._categories = df_tags["category"].tolist()
         self._loaded = True
+        print(f"[{self.id}] Ready ({len(self._names)} tags).", flush=True)
 
     def _prepare_image(self, image: Image.Image):
         import torch

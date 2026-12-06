@@ -59,6 +59,13 @@ class Tagger(ABC):
     ) -> TagResult:
         ...
 
+    def ensure_loaded(self) -> None:
+        """Load weights once in a thread-safe way."""
+        if not self._loaded:
+            with self._load_lock:
+                if not self._loaded:
+                    self.load()
+
     def tag(
         self,
         images: List[Image.Image],
@@ -66,10 +73,7 @@ class Tagger(ABC):
         character_threshold: Optional[float] = None,
         category_thresholds: Optional[Dict[str, float]] = None,
     ) -> List[TagResult]:
-        if not self._loaded:
-            with self._load_lock:
-                if not self._loaded:
-                    self.load()
+        self.ensure_loaded()
         gt = self.spec.default_threshold if general_threshold is None else general_threshold
         ct = (
             self.spec.default_character_threshold

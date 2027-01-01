@@ -28,6 +28,9 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 
+      - name: Validate model catalog and release version sync
+        run: python scripts/validate_catalog.py --check-version-sync
+
       - name: openapi.json is up to date
         run: python scripts/export_openapi.py --check
 

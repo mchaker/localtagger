@@ -1,0 +1,47 @@
+name: Add or Request a Model
+description: Propose or submit a new Danbooru tagger model for localtagger
+title: "[Model]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use `python scripts/inspect_hf_model.py <owner/repo>` locally if you want to generate a suggested `app/models.yaml` entry and check whether an existing backend family already fits.
+  - type: input
+    id: repo
+    attributes:
+      label: Hugging Face Repository
+      description: Full repo id (e.g. `SmilingWolf/wd-eva02-large-tagger-v3`) or link
+      placeholder: owner/model-repo
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License
+      description: Model weights license (e.g. Apache-2.0, MIT, GPL-3.0, non-commercial)
+      placeholder: Apache-2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: gated
+    attributes:
+      label: Does this repository require Hugging Face gate acceptance / HF_TOKEN?
+      options:
+        - "No (public)"
+        - "Yes (gated)"
+        - "Not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: files_and_family
+    attributes:
+      label: Files / Backend Family
+      description: Paste output from `python scripts/inspect_hf_model.py <owner/repo>`, or list the files in the repository (e.g. `model.onnx`, `selected_tags.csv`, `tags.json`, `config.json`, `preprocess.json`).
+    validations:
+      required: true
+  - type: textarea
+    id: thresholds
+    attributes:
+      label: Recommended Thresholds and Notes
+      description: Default general/character/category thresholds, input image size, preprocessing details, or links to upstream inference code.

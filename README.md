@@ -1,5 +1,7 @@
 # LAN Image Interrogator
 
+> **Maintenance & Handover Notice:** The original creator is no longer actively maintaining this repository. Community forks, pull requests, and new maintainers are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the maintainer handover guide, [AGENTS.md](AGENTS.md) for AI coding agent instructions, and [docs/adding-models.md](docs/adding-models.md) for adding models or custom backends.
+
 A FastAPI microservice for tagging anime/illustration images with **Danbooru
 tags** across multiple model families, designed for Kubernetes deployment with
 GPU support. It is the backend for *Farterrogator*.
@@ -55,16 +57,38 @@ All configuration is via environment variables:
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `ENABLED_MODELS` | models marked `default` in `models.yaml` | Comma-separated model ids to enable. |
+| `PRELOAD_MODELS` | - | Comma-separated model ids to preload in the background on startup. |
+| `EXTRA_MODELS_PATH` | - | Comma-separated extra YAML files or directories merged onto `models.yaml` (add/disable/override models without forking). |
+| `CUSTOM_BACKENDS_DIR` | - | Directory of `*.py` custom `Tagger` backend plugins loaded at startup. |
 | `HF_HOME` | `~/.cache/huggingface` | Where models are downloaded/cached. |
-| `HF_ENDPOINT` | — | Point at a HuggingFace mirror for model hosting. |
-| `HF_TOKEN` | — | Optional. Not required for any default model (all animetimm models are now mirrored to public repos). Needed only if you add gated models to `models.yaml`. |
-| `HF_HUB_OFFLINE` | — | Set to `1` to serve entirely from the cache and never contact HuggingFace (and never need a token). Requires all enabled models to be prefetched first. |
-| `DEVICE` | `auto` | `cuda`, `cpu`, or `auto` (used by the PyTorch backends). |
+| `HF_ENDPOINT` | - | Point at a HuggingFace mirror for model hosting. |
+| `HF_TOKEN` | - | Optional. Not required for any default model (default animetimm entries use public GPL-3.0 mirrors). Needed only if you add gated models to `models.yaml`. |
+| `HF_HUB_OFFLINE` | - | Set to `1` to serve entirely from the cache and never contact HuggingFace (and never need a token). Requires all enabled models to be prefetched first. |
+| `HF_HUB_DISABLE_XET` | - | Set to `1` in containers where Hugging Face Xet downloads stall. |
+| `DEVICE` | `auto` | `cuda`, `cpu`, or `auto` (used by the PyTorch and ONNX backends). |
 | `CATALOG_PATH` | `app/models.yaml` | Path to the model catalog file. |
+| `LOAD_WORKERS` | `2` | Dedicated worker threads for model downloading and weight loading. |
+| `INFERENCE_WORKERS` | `4` | Dedicated worker threads for blocking inference and URL fetching. |
+| `MODEL_LOAD_TIMEOUT` | `180` | Seconds before an in-flight model load request returns HTTP 504 (the load continues in the background). |
 
-> **animetimm models are gated.** Accept the terms on each model's HuggingFace
-> page first (a token alone cannot — the token's account must have clicked
-> "Agree and access"), then provide an `HF_TOKEN` so the backend can download them.
+> **Default animetimm mirrors:** Default `animetimm` entries in `app/models.yaml`
+> point to public GPL-3.0 mirrors so no `HF_TOKEN` is required out of the box.
+> If you add upstream gated repos (`gated: true`), accept their terms on
+> Hugging Face and set `HF_TOKEN`, or mirror them with
+> `scripts/mirror_gated_models.py`.
+
+## Adding Models & Custom Backends
+
+To add a model or backend to the repository, inspect the Hugging Face repo, add it, validate offline, and smoke-test it:
+
+```bash
+python scripts/inspect_hf_model.py <owner/repo>
+python scripts/add_model.py --id <id> --group <group> --label "<Label>" --description "<desc>" --family <family> --repo <owner/repo>
+python scripts/validate_catalog.py --check-version-sync
+python scripts/smoke_test_model.py --model <id>
+```
+
+Pass `--new-family` to `scripts/add_model.py` when a new inference backend is needed, or use `EXTRA_MODELS_PATH` and `CUSTOM_BACKENDS_DIR` to load models and plugins at runtime without forking. See [docs/adding-models.md](docs/adding-models.md) for the full guide.
 
 ### Prefetch weights with a throwaway token
 
@@ -129,10 +153,12 @@ deployment that can't meet those terms.
 ## Kubernetes Deployment
 
 ### 1. Release an image
-Releases are automatic. Bump `__version__` in `app/__init__.py` in a PR and
-merge it: the push to `main` publishes `ghcr.io/mchaker/localtagger:X.Y.Z`
-(never rebuilt) and `X.Y` (moves to the newest patch), then creates the
-`vX.Y.Z` git tag. Pushes that don't change the version only move `main`.
+Releases are automatic. Run `python scripts/bump_version.py X.Y.Z` (or
+`--bump patch|minor|major`) to update `app/__init__.py`, `k8s/deployment.yaml`,
+and `openapi.json`, then open a PR and merge it: the push to `main` publishes
+`ghcr.io/mchaker/localtagger:X.Y.Z` (never rebuilt) and `X.Y` (moves to the
+newest patch), then creates the `vX.Y.Z` git tag. Pushes that don't change the
+version only move `main`.
 
 Pushing a `vX.Y.Z` tag by hand also publishes, as long as it matches
 `__version__`. `k8s/deployment.yaml` pins a release tag; bump it in the same PR

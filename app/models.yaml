@@ -1,27 +1,32 @@
 # Model catalog for localtagger.
 #
-# Adding a new model is a config change, not a code change: append an entry here
-# (and, if it needs a new inference path, a backend under app/backends/). The
-# `family` field selects which backend runs the model:
-#   wd14      -> imgutils.tagging.get_wd14_tags   (ONNX, auto-downloaded)
-#   pixai     -> imgutils.tagging.get_pixai_tags  (ONNX, auto-downloaded)
-#   pixai_onnx -> onnxruntime + tags.json         (PixAI v1.0 ONNX export)
-#   pixai_transformers -> native PixAI pipeline (PyTorch; fallback for pixai_onnx)
-#   camie     -> imgutils.tagging.get_camie_tags  (ONNX, auto-downloaded)
-#   animetimm -> timm + safetensors               (gated, needs HF_TOKEN)
-#   wd14_st   -> timm + safetensors, WD14 preprocessing (ungated; for WD-family
-#                taggers published without an ONNX export)
-#   oppaioracle -> onnxruntime + selected_tags.csv (Grio43's OppaiOracle releases)
+# Adding a model using an existing backend is a config change: run
+#   python scripts/inspect_hf_model.py <owner/repo>
+#   python scripts/add_model.py ...
+# or append an entry below and check it with:
+#   python scripts/validate_catalog.py
 #
-# `group` is the display heading the frontend groups models under (e.g. all
-# WD-family taggers sit beneath "WD Tagger v3"). `label` is the short
+# The `family` field selects which backend in app/backends/ runs the model:
+#   wd14               -> imgutils.tagging.get_wd14_tags   (ONNX, auto-downloaded)
+#   pixai              -> imgutils.tagging.get_pixai_tags  (ONNX, auto-downloaded)
+#   pixai_onnx         -> onnxruntime + tags.json          (PixAI v1.0 ONNX export)
+#   pixai_transformers -> native PixAI pipeline (PyTorch; fallback for pixai_onnx)
+#   camie              -> imgutils.tagging.get_camie_tags  (ONNX, auto-downloaded)
+#   animetimm          -> timm + safetensors               (default entries use public mirrors; upstream gated repos need gated: true + HF_TOKEN)
+#   wd14_st            -> timm + safetensors, WD14 preprocessing (ungated; for WD-family
+#                         taggers published without an ONNX export)
+#   oppaioracle        -> onnxruntime + selected_tags.csv  (Grio43's OppaiOracle releases)
+#
+# `group` is the stable display key the frontend groups models under (e.g.
+# "wdtagger", "animetimm", "camie", "oppaioracle"). `label` is the short
 # architecture name shown inside that group; `description` is the one-liner.
 # These three drive a two-level picker:  group -> label (description).
 #
 # `default: true` marks a model as enabled out-of-the-box. The ENABLED_MODELS
 # env var (comma-separated ids) overrides this set when provided.
+# Optional `options:` maps backend-specific settings (not exposed via /models).
 #
-# Per-tag `category` for animetimm: 0=general, 4=character, 9=rating.
+# Per-tag `category` for animetimm/wd14_st: 0=general, 4=character, 9=rating.
 
 models:
   # --- WD Tagger v3 ----------------------------------------------------------

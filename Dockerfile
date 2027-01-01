@@ -22,8 +22,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
 ENV LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/opt/conda/lib:/opt/conda/lib/python3.10/site-packages/torch/lib
 
 # Models download to the HF cache on first use. Mount a volume here (and set
-# HF_HOME) to persist them across restarts. HF_TOKEN is required for the gated
-# animetimm models.
+# HF_HOME) to persist them across restarts. HF_TOKEN is required only if you
+# enable gated models. Mount custom YAML overlays or backend plugins via
+# EXTRA_MODELS_PATH and CUSTOM_BACKENDS_DIR without rebuilding the image.
 ENV HF_HOME=/root/.cache/huggingface
 
 COPY app/ ./app/

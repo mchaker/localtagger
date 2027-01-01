@@ -41,6 +41,23 @@ class Settings:
         )
     )
 
+    # Optional comma-separated extra YAML files or directories merged after
+    # catalog_path (lets self-hosters add/override models without forking).
+    extra_models_paths: List[Path] = field(
+        default_factory=lambda: [
+            Path(p) for p in _split_csv(os.environ.get("EXTRA_MODELS_PATH", ""))
+        ]
+    )
+
+    # Optional directory of custom *.py backend plugins loaded at startup.
+    custom_backends_dir: Optional[Path] = field(
+        default_factory=lambda: (
+            Path(os.environ["CUSTOM_BACKENDS_DIR"].strip())
+            if os.environ.get("CUSTOM_BACKENDS_DIR", "").strip()
+            else None
+        )
+    )
+
     # Subset of catalog model ids to expose/enable. Empty => all catalog models.
     enabled_models: List[str] = field(
         default_factory=lambda: _split_csv(os.environ.get("ENABLED_MODELS", ""))

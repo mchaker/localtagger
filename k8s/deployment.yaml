@@ -16,9 +16,9 @@ spec:
     spec:
       containers:
       - name: localtagger
-        # Pinned to a release so a deploy is repeatable. To upgrade, bump
-        # app/__init__.py __version__, push the matching vX.Y.Z git tag (CI then
-        # publishes this image), and change this line.
+        # Pinned to a release so a deploy is repeatable. To release, run
+        #   python scripts/bump_version.py X.Y.Z
+        # and merge the PR to main (CI publishes the image and creates vX.Y.Z).
         image: ghcr.io/mchaker/localtagger:2.3.2
         imagePullPolicy: IfNotPresent
         ports:

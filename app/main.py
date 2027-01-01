@@ -5,6 +5,7 @@ import os
 from fastapi import FastAPI
 
 from app import __version__
+from app.backends import load_custom_backends
 from app.catalog import load_catalog
 from app.config import settings
 from app.manager import ModelManager
@@ -18,7 +19,19 @@ def create_app() -> FastAPI:
     # Make HF hosting/cache/token settings visible to imgutils, timm and hf_hub.
     settings.apply_hf_env()
 
-    catalog = load_catalog(settings.catalog_path, settings.enabled_models)
+    if settings.custom_backends_dir is not None:
+        loaded_families = load_custom_backends(settings.custom_backends_dir)
+        if loaded_families:
+            print(
+                "Loaded custom backend families: " + ", ".join(loaded_families),
+                flush=True,
+            )
+
+    catalog = load_catalog(
+        settings.catalog_path,
+        settings.enabled_models,
+        extra_paths=settings.extra_models_paths,
+    )
     manager = ModelManager(catalog)
 
     app = FastAPI(title="LAN Image Interrogator", version=__version__)

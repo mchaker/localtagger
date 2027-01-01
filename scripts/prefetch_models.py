@@ -30,6 +30,7 @@ import sys
 
 from PIL import Image
 
+from app.backends import load_custom_backends
 from app.catalog import load_catalog
 from app.config import settings
 from app.manager import ModelManager
@@ -37,7 +38,13 @@ from app.manager import ModelManager
 
 def main() -> int:
     settings.apply_hf_env()
-    catalog = load_catalog(settings.catalog_path, settings.enabled_models)
+    if settings.custom_backends_dir is not None:
+        load_custom_backends(settings.custom_backends_dir)
+    catalog = load_catalog(
+        settings.catalog_path,
+        settings.enabled_models,
+        extra_paths=settings.extra_models_paths,
+    )
 
     gated = [s for s in catalog.specs if s.gated]
     if gated and not settings.hf_token:
